@@ -1,144 +1,83 @@
 const CodeAnalysis = require('../models/CodeAnalysis');
+const { detectLanguageFromCode, getLanguageDisplayName } = require('../utils/languageDetection');
+const { analyzeCode } = require('../utils/codeAnalyzer');
 
-// Mock code analysis function (replace with actual AI service integration)
-const analyzeCodeWithAI = async (code, language) => {
-  // Simulate API delay
-  await new Promise(resolve => setTimeout(resolve, 2000));
-
-  // Mock analysis based on language
-  if (language === 'python') {
-    return {
-      summary: 'Found 3 issues: 1 syntax error, 1 logical error, and 1 potential runtime issue',
-      errors: [
-        {
-          line: 5,
-          issue: 'Missing colon at end of function definition',
-          explanation: 'In Python, all function definitions must end with a colon (:). This tells Python that you\'re about to define what the function does. Think of it like opening a door - the colon says "here comes the function body!"',
-          severity: 'error'
-        },
-        {
-          line: 8,
-          issue: 'Variable used before assignment',
-          explanation: 'You\'re trying to use the variable "result" before you\'ve given it a value. It\'s like trying to eat from an empty plate - you need to put food on it first! Always assign a value to variables before using them.',
-          severity: 'error'
-        },
-        {
-          line: 12,
-          issue: 'Potential division by zero',
-          explanation: 'If the variable "divisor" is 0, your program will crash because dividing by zero is mathematically undefined. Always check if the divisor is zero before dividing. Add an if statement like: if divisor != 0:',
-          severity: 'warning'
-        }
-      ],
-      fixed_code: `# Fixed Python Code
-
-def calculate_average(numbers):  # Added missing colon
-    """Calculate the average of a list of numbers"""
-    if not numbers:  # Check for empty list
-        return 0
-    
-    result = 0  # Initialize result before use
-    for num in numbers:
-        result += num
-    
-    # Safe division with zero check
-    count = len(numbers)
-    if count != 0:  # Prevent division by zero
-        average = result / count
-        return average
-    return 0
-
-# Example usage
-data = [10, 20, 30, 40, 50]
-avg = calculate_average(data)
-print(f"Average: {avg}")`
-    };
-  } else if (language === 'javascript') {
-    return {
-      summary: 'Found 2 issues: 1 syntax error and 1 best practice recommendation',
-      errors: [
-        {
-          line: 3,
-          issue: 'Missing closing bracket',
-          explanation: 'Every opening bracket { must have a matching closing bracket }. This is like closing parentheses in math - they must always come in pairs. Check your code and count all { and } to make sure they match.',
-          severity: 'error'
-        },
-        {
-          line: 7,
-          issue: 'Using var instead of let/const',
-          explanation: 'In modern JavaScript, we use "let" for variables that change and "const" for variables that don\'t change. The old "var" keyword can cause unexpected bugs because of how it handles scope. Use let or const instead!',
-          severity: 'info'
-        }
-      ],
-      fixed_code: `// Fixed JavaScript Code
-
-function processData(items) {
-    const results = [];  // Use const instead of var
-    
-    for (let i = 0; i < items.length; i++) {  // Use let instead of var
-        const item = items[i];
-        results.push(item * 2);
-    }  // Added missing closing bracket
-    
-    return results;
-}
-
-// Example usage
-const data = [1, 2, 3, 4, 5];
-const processed = processData(data);
-console.log("Processed:", processed);`
-    };
-  }
-
-  // Default response for other languages
-  return {
-    summary: 'Code analysis completed successfully. No critical issues found.',
-    errors: [],
-    fixed_code: code + '\n\n// Code looks good! No changes needed.'
-  };
-};
-
-// @route   POST /api/code/analyze
-// @desc    Analyze code and return errors with explanations
-// @access  Public
+/**
+ * Analyze code and return errors with explanations
+ * Enhanced with automatic language detection and comprehensive error analysis
+ */
 exports.analyzeCode = async (req, res) => {
   try {
-    const { code, language, fileName } = req.body;
+    let { code, language, fileName } = req.body;
 
     // Validation
-    if (!code || !language) {
+    if (!code || !code.trim()) {
       return res.status(400).json({ 
-        error: 'Code and language are required' 
+        error: 'Code is required' 
       });
     }
 
-    if (!['python', 'javascript', 'java', 'cpp', 'c'].includes(language)) {
+    const codeToAnalyze = code.trim();
+
+    // Auto-detect language if not provided
+    if (!language) {
+      language = detectLanguageFromCode(codeToAnalyze);
+      if (language === 'unknown') {
+        return res.status(400).json({ 
+          error: 'Could not detect programming language. Please specify the language.',
+          hint: 'Supported languages: python, javascript, java, cpp, c, react, jsx, tsx, sql, html, css'
+        });
+      }
+    }
+
+    // Normalize language names
+    language = language.toLowerCase();
+    const languageMap = {
+      'js': 'javascript',
+      'ts': 'typescript',
+      'jsx': 'react',
+      'tsx': 'react',
+      'py': 'python',
+      'c++': 'cpp',
+    };
+    language = languageMap[language] || language;
+
+    // Validate supported languages
+    const supportedLanguages = ['python', 'javascript', 'java', 'cpp', 'c', 'react', 'jsx', 'tsx', 'sql', 'html', 'css'];
+    if (!supportedLanguages.includes(language)) {
       return res.status(400).json({ 
-        error: 'Invalid language. Supported: python, javascript, java, cpp, c' 
+        error: `Language "${language}" is not supported`,
+        supportedLanguages,
       });
     }
 
-    // Analyze code (replace with actual AI service)
-    const analysisResult = await analyzeCodeWithAI(code, language);
+    // Analyze code
+    const analysisResult = analyzeCode(codeToAnalyze, language);
 
     // Save to database
     const codeAnalysis = new CodeAnalysis({
-      code,
+      code: codeToAnalyze,
       language,
       summary: analysisResult.summary,
       errors: analysisResult.errors,
-      fixed_code: analysisResult.fixed_code,
+      fixed_code: analysisResult.fixed_code || codeToAnalyze,
       fileName: fileName || '',
     });
 
     await codeAnalysis.save();
 
+    // Return structured response
     res.json({
       success: true,
       data: {
         id: codeAnalysis._id,
+        language: language,
+        languageDisplay: getLanguageDisplayName(language),
         summary: analysisResult.summary,
         errors: analysisResult.errors,
-        fixed_code: analysisResult.fixed_code,
+        fixed_code: analysisResult.fixed_code || codeToAnalyze,
+        original_code: codeToAnalyze,
+        timestamp: codeAnalysis.createdAt.toISOString(),
       }
     });
   } catch (error) {
@@ -159,12 +98,21 @@ exports.getHistory = async (req, res) => {
     const analyses = await CodeAnalysis.find()
       .sort({ createdAt: -1 })
       .limit(limit)
-      .select('-code -fixed_code'); // Exclude large fields
+      .select('language summary errors fileName createdAt')
+      .lean();
 
     res.json({
       success: true,
       count: analyses.length,
-      data: analyses,
+      data: analyses.map(a => ({
+        id: a._id,
+        language: a.language,
+        languageDisplay: getLanguageDisplayName(a.language),
+        summary: a.summary,
+        errorCount: a.errors ? a.errors.length : 0,
+        fileName: a.fileName,
+        timestamp: a.createdAt.toISOString(),
+      })),
     });
   } catch (error) {
     console.error('Get history error:', error);
@@ -190,7 +138,17 @@ exports.getAnalysis = async (req, res) => {
 
     res.json({
       success: true,
-      data: analysis,
+      data: {
+        id: analysis._id,
+        language: analysis.language,
+        languageDisplay: getLanguageDisplayName(analysis.language),
+        code: analysis.code,
+        summary: analysis.summary,
+        errors: analysis.errors,
+        fixed_code: analysis.fixed_code,
+        fileName: analysis.fileName,
+        timestamp: analysis.createdAt.toISOString(),
+      }
     });
   } catch (error) {
     console.error('Get analysis error:', error);
@@ -200,4 +158,3 @@ exports.getAnalysis = async (req, res) => {
     });
   }
 };
-

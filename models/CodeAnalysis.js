@@ -8,7 +8,7 @@ const CodeAnalysisSchema = new mongoose.Schema({
   language: {
     type: String,
     required: true,
-    enum: ['python', 'javascript', 'java', 'cpp', 'c'],
+    enum: ['python', 'javascript', 'java', 'cpp', 'c', 'react', 'jsx', 'tsx', 'sql', 'html', 'css'],
   },
   summary: {
     type: String,
