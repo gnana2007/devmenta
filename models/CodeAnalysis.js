@@ -36,6 +36,9 @@ const CodeAnalysisSchema = new mongoose.Schema({
     type: Date,
     default: Date.now,
   },
+}, {
+  // Suppress warning about 'errors' being a reserved schema pathname
+  suppressReservedKeysWarning: true
 });
 
 module.exports = mongoose.model('CodeAnalysis', CodeAnalysisSchema);
